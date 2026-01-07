@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#F9F8F6">
+    <meta name="mobile-web-app-capable" content="yes">
+
+    <title>Jeju Guide V12.9 (Full + Weather)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/collapse@3.x.x/dist/cdn.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        morandi: {
+                            bg: '#F9F8F6',
+                            text: '#4A4A4A',
+                            sub: '#8C8C8C',
+                            blue: '#B5C7D3',
+                            pink: '#E8D3D5',
+                            grey: '#D4D4D4',
+                            green: '#C1CFA0',
+                            accent: '#7D9CB8'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        hand: ['"Gaegu"', 'cursive'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #F9F8F6;
+            color: #4A4A4A;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.04'/%3E%3C/svg%3E");
+        }
+        
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .hand-drawn-border {
+            background-color: white;
+            border: 1px solid #E5E5E5;
+            border-radius: 20px 15px 18px 22px; 
+            box-shadow: 2px 3px 10px rgba(0,0,0,0.02);
+            transition: all 0.2s ease;
+        }
+        .hand-drawn-border:active {
+            transform: scale(0.98);
+            border-radius: 18px 22px 15px 20px;
+        }
+
+        .glass-panel { background: rgba(249, 248, 246, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .nav-glass { background: rgba(249, 248, 246, 0.98); border-top: 1px solid rgba(0,0,0,0.05); padding-bottom: env(safe-area-inset-bottom); }
+
+        .tag-base { padding: 4px 10px; border-radius: 12px 8px 12px 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; }
+        .tag-food { background-color: #F5E6D3; color: #8C7355; }
+        .tag-spot { background-color: #E0E8E3; color: #5C7065; }
+        .tag-shop { background-color: #F2E6E8; color: #9E7D84; }
+        .tag-transport { background-color: #EAEAEA; color: #757575; }
+
+        .timeline-line { position: absolute; left: 14px; top: 45px; bottom: -15px; width: 2px; background-image: linear-gradient(to bottom, #D4D4D4 33%, rgba(255,255,255,0) 0%); background-position: right; background-size: 2px 10px; background-repeat: repeat-y; z-index: 0; }
+
+        .modal-enter { transition: opacity 0.3s ease; opacity: 0; pointer-events: none; }
+        .modal-active { opacity: 1; pointer-events: auto; }
+        .card-enter { transform: translateY(100%); transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        .card-active { transform: translateY(0); }
+        #map { height: 350px; width: 100%; border-radius: 20px 15px 20px 15px; border: 1px solid #E5E5E5; }
+        
+        .checkbox-wrapper input:checked + div { background-color: #7D9CB8; border-color: #7D9CB8; }
+        .checkbox-wrapper input:checked + div svg { display: block; }
+        .marker-icon-bg { border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+    </style>
+</head>
+<body class="antialiased min-h-screen pb-28 text-sm" x-data="tripApp()" x-init="initMap(); fetchWeather()">
+
+    <header class="fixed top-0 w-full z-40 glass-panel pt-[calc(env(safe-area-inset-top)+1.0rem)] pb-3 transition-all duration-300">
+        <div class="flex justify-between items-center px-6">
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-2xl font-hand font-bold text-morandi-text tracking-wide" x-text="currentTab === 'tools' ? 'Travel Tools' : days[activeDay].title"></h1>
+                </div>
+                <p class="text-[10px] text-morandi-sub uppercase tracking-[0.2em] mt-1 ml-0.5">JEJU TRIP 2026</p>
+            </div>
+            <div class="flex items-center space-x-4">
+                <button @click="openMapModal()" x-show="currentTab === 'itinerary'" class="p-2.5 rounded-full bg-white text-morandi-sub border border-gray-100 shadow-sm hover:text-morandi-accent active:scale-95 transition-transform">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0121 18.382V7.618a1 1 0 01-1.447-.894L15 7m0 13V7" /></svg>
+                </button>
+                <button @click="showWeather = true" class="flex flex-col items-end pl-3 border-l border-gray-200/50">
+                    <span class="text-xl font-hand font-bold text-morandi-accent leading-none" x-text="currentTemp + '°C'">--°C</span>
+                    <span class="text-[9px] text-gray-400 mt-0.5" x-text="weatherDesc">讀取中</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div class="fixed inset-0 z-[60] flex flex-col justify-end modal-enter" :class="selectedSpot ? 'modal-active' : ''">
+        <div class="absolute inset-0 bg-gray-600/20 backdrop-blur-[2px]" @click="selectedSpot = null"></div>
+        <div class="relative bg-[#FDFBF9] w-full h-[85vh] rounded-t-[30px] shadow-[0_-10px_40px_rgba(0,0,0,0.08)] flex flex-col overflow-hidden card-enter" :class="selectedSpot ? 'card-active' : ''">
+            
+            <div class="absolute top-0 w-full p-4 flex justify-center z-10" @click="selectedSpot = null">
+                <div class="w-12 h-1.5 bg-gray-200/80 rounded-full"></div>
+            </div>
+
+            <div class="overflow-y-auto flex-1 p-8 pt-12">
+                <div class="mb-8 text-center">
+                    <span class="tag-base inline-block mb-3" 
+                          :class="{
+                              'tag-food': selectedSpot?.type === 'food',
+                              'tag-spot': selectedSpot?.type === 'sight',
+                              'tag-shop': selectedSpot?.type === 'shop',
+                              'tag-transport': selectedSpot?.type === 'transport'
+                          }" 
+                          x-text="getTypeLabel(selectedSpot?.type)"></span>
+                    <h2 class="text-2xl font-bold text-morandi-text leading-tight mb-2" x-text="selectedSpot?.name"></h2>
+                    <template x-if="selectedSpot?.hours">
+                         <p class="text-xs text-morandi-sub font-hand tracking-wider" x-text="'Open: ' + selectedSpot.hours"></p>
+                    </template>
+                </div>
+
+                <template x-if="selectedSpot?.catchtable_link">
+                    <a :href="selectedSpot.catchtable_link" target="_blank" 
+                       class="mb-6 flex items-center justify-center w-full bg-[#E89E68] text-white py-3.5 rounded-2xl font-bold shadow-sm active:opacity-90 transition-all text-sm gap-2">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                        <span>CatchTable 線上候位/訂位</span>
+                    </a>
+                </template>
+
+                <template x-if="selectedSpot?.external_links">
+                    <div class="grid grid-cols-2 gap-3 mb-6">
+                        <a :href="selectedSpot.external_links.police" target="_blank" class="flex items-center justify-center bg-blue-50 text-blue-600 py-3 rounded-2xl font-bold text-xs border border-blue-100/50">
+                            <svg class="h-3 w-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                            交通管制查詢
+                        </a>
+                        <a :href="selectedSpot.external_links.weather" target="_blank" class="flex items-center justify-center bg-gray-50 text-gray-600 py-3 rounded-2xl font-bold text-xs border border-gray-100/50">
+                            <svg class="h-3 w-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" /></svg>
+                            即時雪況 (CCTV)
+                        </a>
+                    </div>
+                </template>
+
+                <template x-if="selectedSpot?.sub_spots">
+                    <div class="space-y-6 pb-10">
+                        <template x-for="(sub, idx) in selectedSpot.sub_spots" :key="idx">
+                            <div class="bg-white rounded-2xl p-6 border border-[#EFEFEF] shadow-sm relative overflow-hidden">
+                                <div class="absolute top-0 left-0 w-1.5 h-full" :class="idx % 2 === 0 ? 'bg-morandi-blue' : 'bg-morandi-pink'"></div>
+                                <div class="flex justify-between items-start mb-3 pl-2">
+                                    <h3 class="text-lg font-bold text-morandi-text" x-text="sub.name"></h3>
+                                    <span class="text-[10px] text-morandi-sub bg-gray-50 px-2 py-1 rounded-lg" x-text="sub.tag || '地點'"></span>
+                                </div>
+                                
+                                <template x-if="sub.menu">
+                                    <div class="bg-[#F9F9F9] p-3 rounded-xl mb-4 ml-2">
+                                        <div class="text-[10px] text-morandi-sub uppercase mb-2 tracking-wider flex items-center gap-1" x-text="getMenuTitle(sub.type)"></div>
+                                        <template x-for="m in sub.menu">
+                                            <div class="flex justify-between text-xs py-1">
+                                                <span class="text-gray-600" x-text="m.name"></span>
+                                                <span class="font-hand text-gray-400 text-sm" x-text="m.price"></span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <div class="pl-2 border-t border-gray-50 pt-3">
+                                    <h4 class="text-[10px] font-bold text-morandi-accent uppercase tracking-widest mb-2 opacity-80">About</h4>
+                                    <p class="text-sm text-gray-600 leading-relaxed whitespace-pre-line mb-4 font-light" x-text="sub.desc"></p>
+                                </div>
+
+                                <template x-if="sub.link">
+                                    <a :href="sub.link" target="_blank" class="flex items-center text-xs font-bold text-morandi-accent hover:underline pl-2">
+                                        <span class="mr-1">查看地圖 (Naver Map)</span>
+                                        <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/></svg>
+                                    </a>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <template x-if="!selectedSpot?.sub_spots">
+                    <div class="pb-10">
+                        <template x-if="selectedSpot?.menu && selectedSpot.menu.length > 0">
+                            <div class="mb-6">
+                                <div class="flex items-center gap-2 mb-3">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-morandi-accent"></span>
+                                    <h3 class="text-sm font-bold text-morandi-text" x-text="getMenuTitle(selectedSpot.type, true)"></h3>
+                                </div>
+                                <div class="bg-white rounded-2xl p-5 border border-[#F0F0F0]">
+                                    <template x-for="item in selectedSpot.menu">
+                                        <div class="flex justify-between items-center border-b border-dotted border-gray-100 last:border-0 pb-2 last:pb-0 mb-2 last:mb-0">
+                                            <span class="text-sm text-gray-600" x-text="item.name"></span>
+                                            <span class="text-xs font-hand text-gray-400 text-sm" x-text="item.price"></span>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                        
+                        <div class="mb-6">
+                            <div class="flex items-center gap-2 mb-3">
+                                <span class="w-1.5 h-1.5 rounded-full bg-morandi-pink"></span>
+                                <h3 class="text-sm font-bold text-morandi-text">About & Note</h3>
+                            </div>
+                            <div class="text-sm leading-7 text-gray-600 space-y-2 whitespace-pre-line font-light" x-text="selectedSpot?.guide_note"></div>
+                            
+                            <template x-if="selectedSpot?.booking_id">
+                                <div class="mt-4 bg-[#F0F4F8] p-4 rounded-2xl border border-white">
+                                    <span class="block text-[10px] text-morandi-accent uppercase font-bold mb-1">訂單 / 預約資訊</span>
+                                    <span class="font-hand text-lg font-bold text-gray-700 tracking-widest" x-text="selectedSpot.booking_id"></span>
+                                </div>
+                            </template>
+                        </div>
+                        
+                        <a :href="selectedSpot?.link" target="_blank" class="block w-full bg-white border border-gray-200 text-gray-600 py-4 rounded-xl text-sm font-bold text-center active:bg-gray-50 transition-colors flex justify-center items-center gap-2 hover:border-morandi-accent hover:text-morandi-accent">
+                            <span>查看地點位置 (單點地圖)</span>
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                        </a>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#4A4A4A]/40 backdrop-blur-sm modal-enter" 
+         :class="showWeather ? 'modal-active' : ''" @click.self="showWeather = false">
+        <div class="bg-[#FDFBF9] w-11/12 max-w-sm rounded-[25px] p-6 shadow-xl border border-white/50">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-sm font-bold text-morandi-text font-hand text-lg">24h Weather (Jeju)</h3>
+                <button @click="showWeather = false" class="text-gray-400 text-lg hover:text-gray-600">&times;</button>
+            </div>
+            <div class="flex overflow-x-auto hide-scrollbar space-x-3 pb-2">
+                <template x-for="hour in weatherHourly">
+                    <div class="flex flex-col items-center min-w-[3.8rem] bg-white rounded-2xl p-3 border border-gray-100 shadow-sm">
+                        <span class="text-[10px] text-morandi-sub font-hand" x-text="hour.time"></span>
+                        <span class="text-xl my-2" x-text="hour.icon"></span>
+                        <span class="text-xs font-bold text-gray-600 font-hand" x-text="hour.temp"></span>
+                    </div>
+                </template>
+            </div>
+            <p class="text-[10px] text-center text-gray-300 mt-4 font-hand">Real-time data</p>
+        </div>
+    </div>
+
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#4A4A4A]/40 backdrop-blur-sm modal-enter" 
+         :class="showMap ? 'modal-active' : ''" @click.self="showMap = false">
+        <div class="bg-[#FDFBF9] w-11/12 max-w-md rounded-[20px] p-5 shadow-xl border border-white/50">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-sm font-bold text-morandi-text flex items-center gap-2 font-hand text-lg">
+                    <span>🗺️ Trip Map</span>
+                </h3>
+                <button @click="showMap = false" class="text-gray-400 hover:text-gray-600">&times;</button>
+            </div>
+            <div id="map"></div>
+            <div class="flex justify-center mt-5 gap-3">
+                <button @click="mapFilter = 'all'; updateMapMarkers()" :class="mapFilter === 'all' ? 'bg-morandi-text text-white' : 'bg-gray-100 text-gray-400'" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors font-hand">All</button>
+                <button @click="mapFilter = 0; updateMapMarkers()" :class="mapFilter === 0 ? 'bg-morandi-blue text-white' : 'bg-gray-100 text-gray-400'" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors font-hand">Day 1</button>
+                <button @click="mapFilter = 1; updateMapMarkers()" :class="mapFilter === 1 ? 'bg-morandi-grey text-white' : 'bg-gray-100 text-gray-400'" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors font-hand">Day 2</button>
+                <button @click="mapFilter = 2; updateMapMarkers()" :class="mapFilter === 2 ? 'bg-morandi-pink text-white' : 'bg-gray-100 text-gray-400'" class="px-4 py-2 rounded-xl text-xs font-bold transition-colors font-hand">Day 3</button>
+            </div>
+        </div>
+    </div>
+
+    <main class="pt-[calc(env(safe-area-inset-top)+6.5rem)] px-5 max-w-md mx-auto relative z-0 min-h-screen">
+        
+        <div x-show="currentTab === 'itinerary'" class="animate-fade-in">
+            <div class="flex justify-between items-center bg-white p-1.5 rounded-2xl border border-gray-100 mb-8 shadow-sm">
+                <template x-for="(day, index) in days" :key="index">
+                    <button 
+                        @click="activeDay = index; window.scrollTo({top: 0, behavior: 'smooth'})"
+                        :class="activeDay === index ? (index === 0 ? 'bg-morandi-blue text-white' : (index === 1 ? 'bg-morandi-grey text-white' : 'bg-morandi-pink text-white')) : 'text-gray-400 hover:text-gray-600'"
+                        class="flex-1 py-2.5 rounded-xl text-xs font-bold transition-all duration-300 font-hand text-sm tracking-wide">
+                        <span x-text="day.title"></span>
+                    </button>
+                </template>
+            </div>
+
+            <div class="relative pb-8 pl-0">
+                <template x-for="(item, index) in days[activeDay].timeline" :key="index">
+                    <div class="relative pl-5 pb-2">
+                         <div class="absolute left-1 top-6 w-2.5 h-2.5 rounded-full border-2 bg-white z-10"
+                             :class="activeDay === 0 ? 'border-morandi-blue' : (activeDay === 1 ? 'border-morandi-grey' : 'border-morandi-pink')"></div>
+                        
+                        <div class="timeline-line" x-show="index !== days[activeDay].timeline.length - 1"></div>
+
+                        <div class="relative z-10 hand-drawn-border p-5 mb-5 cursor-pointer group hover:border-morandi-accent transition-colors" @click="selectedSpot = item">
+                            <div class="flex justify-between items-start mb-2">
+                                <h3 class="text-[16px] font-bold text-morandi-text group-hover:text-morandi-accent transition-colors" x-text="item.name"></h3>
+                                <div class="text-morandi-sub opacity-50 group-hover:opacity-100 transition-opacity">
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5l7 7-7 7" /></svg>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-center gap-3 text-xs text-gray-400 font-light">
+                                <span class="tag-base" 
+                                      :class="{
+                                          'tag-food': item.type === 'food',
+                                          'tag-spot': item.type === 'sight',
+                                          'tag-shop': item.type === 'shop',
+                                          'tag-transport': item.type === 'transport'
+                                      }" x-text="item.category_hint"></span>
+                                <template x-if="item.hours">
+                                    <span class="font-hand tracking-wider text-sm" x-text="item.hours"></span>
+                                </template>
+                            </div>
+                        </div>
+
+                        <template x-if="item.next_route">
+                            <div class="pl-2 pb-6 flex items-center justify-between text-[10px] text-gray-400">
+                                <div class="flex items-center gap-1.5 bg-white/60 px-2 py-1 rounded-lg">
+                                    <svg class="h-3 w-3 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" /></svg>
+                                    <span class="font-hand text-xs" x-text="(item.next_route.hide_about ? '' : '約 ') + item.next_route.time"></span>
+                                </div>
+                                <template x-if="item.next_route.is_nav">
+                                    <a :href="item.next_route.nav_link" target="_blank" @click.stop class="text-morandi-accent hover:text-morandi-blue font-bold px-3 font-hand text-xs">GO ↗</a>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+        </div>
+
+        <div x-show="currentTab === 'tools'" class="space-y-6 pb-10">
+            <div class="hand-drawn-border overflow-hidden">
+                <button @click="checklistOpen = !checklistOpen" class="w-full flex justify-between items-center p-5 bg-[#FDFBF9] hover:bg-white transition-colors">
+                    <div class="flex items-center gap-3">
+                        <span class="bg-morandi-pink text-white w-8 h-8 rounded-full flex items-center justify-center text-xs font-hand">OK</span>
+                        <span class="font-bold text-morandi-text text-sm">行李檢查清單</span>
+                    </div>
+                    <svg class="h-4 w-4 text-gray-300 transition-transform duration-300" :class="checklistOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                </button>
+                <div x-show="checklistOpen" x-collapse>
+                    <div class="p-5 space-y-3 bg-white border-t border-gray-50">
+                        <div class="bg-morandi-blue/20 p-3 rounded-lg mb-4 text-xs text-morandi-text font-hand tracking-wide">🐰 證件千萬別忘了帶喔！</div>
+                        <template x-for="(item, index) in checklistItems" :key="index">
+                            <label class="flex items-center p-2 rounded-lg hover:bg-[#F9F8F6] cursor-pointer checkbox-wrapper transition-colors">
+                                <input type="checkbox" x-model="item.checked" class="hidden">
+                                <div class="w-5 h-5 rounded-md border border-gray-300 flex items-center justify-center mr-3 transition-colors flex-shrink-0 bg-white">
+                                    <svg class="w-3 h-3 text-white hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
+                                </div>
+                                <div>
+                                    <div class="text-sm text-gray-700" :class="{'line-through text-gray-300': item.checked}" x-text="item.text"></div>
+                                    <div class="text-[10px] text-gray-400 font-hand" x-show="item.note" x-text="item.note"></div>
+                                </div>
+                            </label>
+                        </template>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="hand-drawn-border p-6 relative bg-white">
+                <div class="absolute -top-2 -right-2 transform rotate-3">
+                     <svg class="w-8 h-8 text-morandi-blue opacity-50" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                </div>
+                <h3 class="text-sm font-bold text-morandi-text mb-6 font-hand text-lg">Flight Schedule</h3>
+                <div class="space-y-6">
+                    <div class="flex items-center justify-between relative">
+                        <div class="text-center">
+                            <div class="text-2xl font-bold text-morandi-text font-hand">02:50</div>
+                            <div class="text-[10px] text-gray-400 mt-1 font-bold">TPE 桃園</div>
+                        </div>
+                        <div class="flex-1 px-4 flex flex-col items-center">
+                            <span class="text-[10px] text-morandi-blue font-bold tracking-widest mb-1">JIN AIR</span>
+                            <div class="w-full h-px bg-gray-200 relative">
+                                <div class="absolute right-0 top-1/2 transform -translate-y-1/2 w-1.5 h-1.5 bg-morandi-blue rounded-full"></div>
+                            </div>
+                            <span class="text-[10px] text-gray-400 mt-1 font-hand">LJ 764</span>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-2xl font-bold text-morandi-text font-hand">06:05</div>
+                            <div class="text-[10px] text-gray-400 mt-1 font-bold">CJU 濟州</div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center justify-between relative">
+                         <div class="text-center">
+                            <div class="text-2xl font-bold text-morandi-text font-hand">12:05</div>
+                            <div class="text-[10px] text-gray-400 mt-1 font-bold">CJU 濟州</div>
+                        </div>
+                        <div class="flex-1 px-4 flex flex-col items-center">
+                            <span class="text-[10px] text-morandi-pink font-bold tracking-widest mb-1">T'WAY</span>
+                            <div class="w-full h-px bg-gray-200 relative">
+                                <div class="absolute right-0 top-1/2 transform -translate-y-1/2 w-1.5 h-1.5 bg-morandi-pink rounded-full"></div>
+                            </div>
+                            <span class="text-[10px] text-gray-400 mt-1 font-hand">TW 687</span>
+                        </div>
+                         <div class="text-center">
+                            <div class="text-2xl font-bold text-morandi-text font-hand">01:25</div>
+                            <div class="text-[10px] text-gray-400 mt-1 font-bold">TPE <span class="text-morandi-pink text-[9px]">+1</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+             <div class="hand-drawn-border p-6 bg-white">
+                <h3 class="text-sm font-bold text-morandi-text mb-4 font-hand text-lg">Currency Exchange</h3>
+                <div class="flex gap-3 items-center">
+                    <div class="flex-1">
+                        <label class="text-[10px] text-gray-400 block mb-1 ml-1 font-bold">KRW</label>
+                        <input type="number" x-model="krwInput" @input="convert('krw')" class="w-full bg-[#F9F8F6] rounded-xl p-3 text-sm font-bold border-none focus:ring-1 focus:ring-morandi-accent font-hand text-lg" placeholder="₩">
+                    </div>
+                    <span class="text-gray-300 text-lg">⇄</span>
+                    <div class="flex-1">
+                        <label class="text-[10px] text-gray-400 block mb-1 ml-1 font-bold">TWD</label>
+                        <input type="number" x-model="twdInput" @input="convert('twd')" class="w-full bg-[#F9F8F6] rounded-xl p-3 text-sm font-bold border-none focus:ring-1 focus:ring-morandi-accent font-hand text-lg" placeholder="$">
+                    </div>
+                </div>
+                <div class="text-center mt-3 text-[10px] text-gray-400 font-hand">Ex rate: 1 TWD ≈ 42.5 KRW</div>
+            </div>
+            
+             <div class="hand-drawn-border p-6 bg-white">
+                <h3 class="text-sm font-bold text-morandi-text mb-4 font-hand text-lg">Emergency & Tips</h3>
+                <div class="space-y-3">
+                    <a href="tel:112" class="flex justify-between items-center p-3 bg-red-50 rounded-xl border border-red-100/50 hover:bg-red-100 transition-colors">
+                        <span class="text-xs font-bold text-gray-600">韓國報警 (警察)</span>
+                        <span class="text-red-400 font-hand font-bold text-lg">112</span>
+                    </a>
+                    <a href="tel:119" class="flex justify-between items-center p-3 bg-red-50 rounded-xl border border-red-100/50 hover:bg-red-100 transition-colors">
+                        <span class="text-xs font-bold text-gray-600">急救 / 火警</span>
+                        <span class="text-red-400 font-hand font-bold text-lg">119</span>
+                    </a>
+                </div>
+                <div class="mt-4 pt-4 border-t border-gray-100 text-[10px] text-gray-400 leading-relaxed font-hand tracking-wide">
+                    * 嚴禁攜帶肉類製品入境<br>
+                    * 行動電源必須隨身攜帶<br>
+                    * 電壓 220V (兩孔圓形)
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <nav class="fixed bottom-0 w-full nav-glass h-auto z-50 flex justify-around items-center px-4 pt-3">
+        <button @click="currentTab = 'itinerary'" 
+                :class="currentTab === 'itinerary' ? 'text-morandi-text' : 'text-gray-300'" 
+                class="flex flex-col items-center justify-center w-20 active:scale-95 transition-transform">
+            <svg class="h-6 w-6 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0121 18.382V7.618a1 1 0 01-1.447-.894L15 7m0 13V7" /></svg>
+            <span class="text-[10px] font-bold tracking-wide font-hand">Plan</span>
+        </button>
+        <button @click="currentTab = 'tools'" 
+                :class="currentTab === 'tools' ? 'text-morandi-text' : 'text-gray-300'" 
+                class="flex flex-col items-center justify-center w-20 active:scale-95 transition-transform">
+            <svg class="h-6 w-6 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+            <span class="text-[10px] font-bold tracking-wide font-hand">Tools</span>
+        </button>
+    </nav>
+
+    <script>
+        function tripApp() {
+            return {
+                currentTab: 'itinerary',
+                activeDay: 0,
+                selectedSpot: null,
+                showMap: false,
+                showWeather: false,
+                checklistOpen: false,
+                map: null,
+                mapFilter: 'all',
+                krwInput: '',
+                twdInput: '',
+                rate: 42.5,
+                
+                // 氣象相關
+                currentTemp: '--',
+                weatherDesc: '讀取中',
+                weatherHourly: [],
+
+                // 🌦️ 氣象 API 功能
+                async fetchWeather() {
+                    const apiKey = '60a53fd2b9f83fc856faaa14b59a5e63'; // 你的 Key
+                    const city = 'Jeju';
+                    const url = `https://api.openweathermap.org/data/2.5/forecast?q=${city}&appid=${apiKey}&units=metric&lang=zh_tw`;
+
+                    try {
+                        const response = await fetch(url);
+                        const data = await response.json();
+
+                        if (data.cod === "200") {
+                            // 1. 更新當前溫度
+                            this.currentTemp = Math.round(data.list[0].main.temp);
+                            this.weatherDesc = data.list[0].weather[0].description;
+
+                            // 2. 更新未來預報 (取前8筆 = 24小時)
+                            this.weatherHourly = data.list.slice(0, 8).map(item => {
+                                const date = new Date(item.dt * 1000);
+                                return {
+                                    time: `${date.getHours()}:00`,
+                                    icon: this.getWeatherIcon(item.weather[0].main),
+                                    temp: Math.round(item.main.temp) + '°'
+                                };
+                            });
+                        }
+                    } catch (error) {
+                        console.error("Weather Error:", error);
+                        this.weatherDesc = "讀取失敗";
+                    }
+                },
+
+                getWeatherIcon(main) {
+                    const map = { 'Clear': '☀️', 'Clouds': '☁️', 'Rain': '🌧️', 'Snow': '❄️', 'Drizzle': '🌦️', 'Thunderstorm': '⛈️' };
+                    return map[main] || '☁️';
+                },
+                
+                getMenuTitle(type, isMain = false) {
+                    if (type === 'transport') return isMain ? '⚠️ 注意事項 / 費用' : '注意事項 / 費用';
+                    if (type === 'food') return isMain ? '🍽️ 必吃推薦' : '必吃推薦';
+                    if (type === 'sight') return isMain ? '🎫 門票 / 資訊' : '門票 / 資訊';
+                    if (type === 'shop') return isMain ? '🛍️ 推薦清單' : '推薦清單';
+                    return isMain ? 'ℹ️ 相關資訊' : '相關資訊';
+                },
+
+                checklistItems: [
+                    { text: '護照 (有效期限 6 個月以上)', checked: false },
+                    { text: '台灣駕照 (正本)', checked: false, note: '租車必備' },
+                    { text: '國際駕照 (正本)', checked: false, note: '租車必備' },
+                    { text: '身分證', checked: false },
+                    { text: '信用卡 (海外回饋高)', checked: false },
+                    { text: '韓幣 / 台幣', checked: false },
+                    { text: '網卡 / eSIM 設定', checked: false },
+                    { text: '轉接頭 (韓國圓孔)', checked: false },
+                    { text: '個人藥品 / 暈車藥', checked: false },
+                    { text: '行動電源', checked: false }
+                ],
+                
+                convert(source) {
+                    if (source === 'krw') {
+                        if(this.krwInput === '') { this.twdInput = ''; return; }
+                        this.twdInput = (parseFloat(this.krwInput) / this.rate).toFixed(0);
+                    } else {
+                        if(this.twdInput === '') { this.krwInput = ''; return; }
+                        this.krwInput = (parseFloat(this.twdInput) * this.rate).toFixed(0);
+                    }
+                },
+                
+                getTypeLabel(type) { const map = { 'sight': '景點', 'food': '美食', 'transport': '交通', 'shop': '購物' }; return map[type] || type; },
+
+                openMapModal() {
+                    this.showMap = true;
+                    setTimeout(() => { this.map.invalidateSize(); this.updateMapMarkers(); }, 200);
+                },
+
+                // 📝 完整行程資料 (Day 1 - Day 3)
+                days: [
+                    {
+                        title: "Day 1",
+                        timeline: [
+                            {
+                                name: "樂天租車",
+                                type: "transport",
+                                hours: "08:00 - 20:00",
+                                category_hint: "租車取車",
+                                booking_id: "25-22-814124",
+                                menu: [
+                                    { name: "完整保險 CDW", price: "已包含" },
+                                    { name: "第二駕駛登記", price: "免費" }
+                                ],
+                                guide_note: "👋 歡迎來到濟州島！\n抵達機場後，請前往 **Gate 5** 的租車櫃檯區域，搭乘「Tayo」卡通圖案的接駁車。\n\n💡 取車攻略：\n1. 雖然通常保全險，但建議還是繞車一圈錄影，特別是「輪框」和「保險桿下方」。\n2. 檢查雨刷水和輪胎紋路。\n3. 車上的導航通常可以切換中文或英文，輸入電話號碼是最快的搜尋方式。",
+                                link: "https://naver.me/5dAdcC6H",
+                                lat: 33.507, lng: 126.493,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/FINsB3pV" }
+                            },
+                            {
+                                name: "Maru 海鮮拉麵",
+                                type: "food",
+                                hours: "09:00 - 19:30",
+                                category_hint: "海鮮麵專賣",
+                                price_short: "₩15,000",
+                                menu: [
+                                    { name: "章魚海鮮拉麵", price: "₩15,000" },
+                                    { name: "濟州鮑魚飯捲", price: "₩8,000" },
+                                    { name: "炸豬排 ", price: "₩12,000" }
+                                ],
+                                guide_note: "🍜 必吃重點：\n這家店最浮誇的就是「整隻章魚」放進碗裡！湯頭濃郁帶著海味，不是只有辣粉的味道。\n\n💡 吃法教學：\n1. 先用剪刀把章魚剪成一口大小，不然咬不斷。\n2. 飯捲單吃比較乾，建議沾著拉麵的紅湯一起吃，味道更有層次。\n3. 這裡的小菜黃蘿蔔很解膩，可以無限續。",
+                                link: "https://naver.me/GUmi0VKa",
+                                lat: 33.515, lng: 126.502,
+                                next_route: { time: "45分", is_nav: true, nav_link: "https://naver.me/GZ6B92HO" }
+                            },
+                            {
+                                name: "倫敦貝果 & 小狗咖啡廳",
+                                type: "food",
+                                hours: "08:00 - 18:00",
+                                category_hint: "貝果 & 咖啡",
+                                price_short: "排隊名店",
+                                catchtable_link: "https://www.catchtable.net/zh-TW/shop/london_bagel_museum_jeju",
+                                lat: 33.528, lng: 126.703,
+                                next_route: { time: "15分", is_nav: true, nav_link: "https://naver.me/50JIGXRs" },
+                                sub_spots: [
+                                    {
+                                        name: "London Bagel Museum",
+                                        tag: "貝果名店",
+                                        type: "food",
+                                        link: "https://naver.me/F0AWQmOv",
+                                        desc: "🔥 排隊攻略：\n1. 絕對要提早用 CatchTable App 遠端候位，現場排會等到天荒地老。\n2. 如果不堅持內用看海，選「外帶 (To-go)」速度快非常多。\n\n🥯 口味推薦：\n這家的貝果口感偏軟Q，不是硬的那種。必點「Spring Onion (蔥味)」鹹香濃郁，還有「Potato Cheese (馬鈴薯起司)」裡面有薯泥，吃一個就很飽！",
+                                        menu: [
+                                            { name: "Spring Onion Bagel", price: "₩8,500" },
+                                            { name: "Potato Cheese Bagel", price: "₩5,500" },
+                                            { name: "Brick Lane (蜂蜜乳酪)", price: "₩6,800" },
+                                            { name: "蘑菇濃湯", price: "₩12,800" }
+                                        ]
+                                    },
+                                    {
+                                        name: "小狗咖啡廳 (Cafe Layered)",
+                                        tag: "英式司康",
+                                        type: "food",
+                                        link: "https://naver.me/xOd1JwKE",
+                                        desc: "就在倫敦貝果隔壁！如果貝果排太久，先來這裡。\n以可愛的小狗 Logo 和堆得像山一樣的英式司康聞名。店內風格是溫暖的歐式鄉村風，隨便拍都像雜誌封面。\n\n🍰 推薦：\n他們的司康口味非常多，甜的鹹的都有。檸檬蛋糕酸度夠，非常清爽。",
+                                        menu: [
+                                            { name: "原味奶油司康", price: "₩4,800" },
+                                            { name: "檸檬蛋糕", price: "₩8,000" },
+                                            { name: "Earl Grey 司康", price: "₩5,200" }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                name: "咸德海灘 &  Audrant Bakery",
+                                type: "sight",
+                                hours: "24小時",
+                                category_hint: "海景 / 購物",
+                                lat: 33.543, lng: 126.669,
+                                next_route: { time: "35分", is_nav: true, nav_link: "https://naver.me/GXgKxBmD" },
+                                sub_spots: [
+                                    {
+                                        name: "咸德海水浴場",
+                                        tag: "景點",
+                                        type: "sight",
+                                        link: "https://naver.me/5v3tuC8v",
+                                        desc: "被稱為韓國馬爾地夫，海水是漸層的藍綠色，非常夢幻。因為沙灘很淺，可以走進去海裡很遠水都還只到膝蓋，非常適合拍照。",
+                                    },
+                                    {
+                                        name: "Audrant Bakery",
+                                        tag: "麵包店",
+                                        type: "food",
+                                        link: "https://naver.me/xt4MhIhG",
+                                        desc: "就在海灘正對面！\n絕對要買「Ma-non Baguette (大蒜長棍)」，Ma-non 是濟州方言的大蒜。這家的特色是蒜味醬汁多到像流心一樣，外皮酥脆內部濕潤，剛出爐最好吃！",
+                                        menu: [
+                                            { name: "Ma-non Baguette", price: "₩6,800" },
+                                            { name: "墨魚起司麵包", price: "₩5,500" }
+                                        ]
+                                    },
+                                    {
+                                        name: "選物小店 ",
+                                        tag: "逛街",
+                                        type: "shop",
+                                        link: "",
+                                        desc: "咸德海灘附近有許多文創小店，可以順路走走逛逛。推薦買濟州島限定的橘子帽、橘子牙膏、或是海女圖案的明信片，比機場買便宜且更有質感。"
+                                    }
+                                ]
+                            },
+                            {
+                                name: "東門市場 & 七星路商圈",
+                                type: "shop",
+                                hours: "08:00 - 23:00",
+                                category_hint: "逛街 / 夜市",
+                                price_short: "小吃 ₩5,000起",
+                                lat: 33.512, lng: 126.528,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/FQyXWz8Z" },
+                                sub_spots: [
+                                    {
+                                        name: "東門傳統市場",
+                                        tag: "美食",
+                                        type: "food",
+                                        link: "https://naver.me/Gplzy3qG",
+                                        desc: "🔥 夜市攻略：\n晚上請直接導航到 **Gate 8**，那裡是夜市一級戰區。推薦看火焰秀的「黑豬肉肉捲」和「龍蝦起司燒」。\n如果要買伴手禮（橘子巧克力、橘子乾），市場內的價格通常比外面便宜，記得貨比三家，有時候買多可以殺價或送贈品。",
+                                        menu: [
+                                            { name: "黑豬肉肉串", price: "₩9,000" },
+                                            { name: "橘子麻糬 (6入)", price: "₩10,000" },
+                                            { name: "生魚片拼盤 (外帶)", price: "₩15,000" }
+                                        ]
+                                    },
+                                    {
+                                        name: "七星路商圈",
+                                        tag: "購物",
+                                        type: "shop",
+                                        link: "https://naver.me/xoQibWqM",
+                                        desc: "就在東門市場對面，過個馬路就到。被稱為濟州的明洞。有 ABC Mart、Nike、Adidas 等大店，也有地下街可以逛服飾。想買球鞋可以在這裡看。",
+                                    }
+                                ]
+                            },
+                            {
+                                name: "Umu 布丁",
+                                type: "food",
+                                hours: "09:00 - 20:00",
+                                category_hint: "甜點伴手禮",
+                                price_short: "₩6,800",
+                                menu: [
+                                    { name: "花生布丁 (Udo Peanut)", price: "₩6,800" },
+                                    { name: "卡士達布丁 (Custard)", price: "₩6,800" },
+                                    { name: "抹茶布丁 (Matcha)", price: "₩6,800" },
+                                    { name: "巧克力布丁", price: "₩6,800" }
+                                ],
+                                guide_note: "🍮 小知識：\nUmu 的布丁不是用明膠，而是用濟州島沿岸採集的「海藻 (石花菜/寒天)」熬煮萃取製作的，所以口感非常滑嫩，像豆花一樣，不是Ｑ彈的那種。\n\n⚠️ 重要提醒：\n因為沒有放防腐劑，店員會叮嚀「購買後 30 分鐘內」要吃完，或者要馬上進冰箱。推薦必買花生口味，是用牛島花生做的，非常香濃！",
+                                link: "https://naver.me/Gplzy3qG",
+                                lat: 33.515, lng: 126.520,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/xslVMQ90" }
+                            },
+                            {
+                                name: "飯店 Check-in",
+                                type: "transport",
+                                hours: "Check-in: 15:00",
+                                category_hint: "辦理入住",
+                                menu: [
+                                    { name: "停車", price: "免費/付費" },
+                                    { name: "行李寄放", price: "可" }
+                                ],
+                                guide_note: "先去飯店放行李、停車。如果是機械停車塔，可能需要稍微排隊，建議駕駛先下行李，乘客去辦理入住。",
+                                link: "https://naver.me/5UTF3zLP",
+                                lat: 33.490, lng: 126.498,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/xOdKw9Z3" }
+                            },
+                            {
+                                name: "제주따이 (濟州鮑魚)",
+                                type: "food",
+                                hours: "11:00 - 21:00",
+                                category_hint: "鮑魚料理專門",
+                                price_short: "₩15,000",
+                                menu: [
+                                    { name: "鮑魚粥", price: "₩13,000" },
+                                    { name: "烤鮑魚 (Grilled)", price: "時價" },
+                                    { name: "鮑魚石鍋飯", price: "₩15,000" }
+                                ],
+                                guide_note: "這家是當地人也愛吃的店。\n推薦必點「鮑魚粥」，它的顏色是綠色的，那是因為加了鮑魚內臟（Kegu）一起熬煮，這才是最新鮮、營養價值最高的證明！味道非常鮮美濃郁，完全沒有腥味，吃完身體很暖和。",
+                                link: "https://naver.me/FSSbxEjV",
+                                lat: 33.495, lng: 126.500,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/FIN9SRIB" }
+                            },
+                            {
+                                name: "E-mart & Olive Young",
+                                type: "shop",
+                                hours: "10:00 - 23:00",
+                                category_hint: "超市採購",
+                                lat: 33.485, lng: 126.480,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/IGZYqOtM" },
+                                sub_spots: [
+                                    {
+                                        name: "E-mart",
+                                        tag: "超市",
+                                        type: "shop",
+                                        link: "https://naver.me/xS1kDP4F",
+                                        desc: "🛒 採購清單：\n1. HBAF 杏仁果：這裡口味最齊全。\n2. Kanu 咖啡：孔劉代言，送禮首選。\n3. 泡麵：金拉麵、安城湯麵。\n4. 海苔：隨便買都好吃。\n記得帶護照，結帳時可以直接退稅（Immediate Tax Refund）。",
+                                        menu: [
+                                            { name: "HBAF 杏仁果", price: "₩7,000起" },
+                                            { name: "Market O 布朗尼", price: "₩4,500" }
+                                        ]
+                                    },
+                                    {
+                                        name: "Olive Young",
+                                        tag: "藥妝",
+                                        type: "shop",
+                                        link: "https://naver.me/xE6kNUPJ",
+                                        desc: "韓國必逛藥妝店。推薦 Torriden 玻尿酸精華（補水神器）、Unove 護髮乳、各類防曬棒。如果有看到「1+1」的標籤，就是買一送一，非常划算！"
+                                    }
+                                ]
+                            },
+                            {
+                                name: "飯店",
+                                type: "transport",
+                                hours: "休息",
+                                category_hint: "返回住宿",
+                                guide_note: "整理戰利品，明天要上漢拏山，建議早點休息。\n記得把要冷藏的布丁、麵包放進冰箱。",
+                                link: "https://naver.me/5UTF3zLP",
+                                lat: 33.490, lng: 126.498
+                            }
+                        ]
+                    },
+                    {
+                        title: "Day 2",
+                        timeline: [
+                            {
+                                name: "飯店 (出發)",
+                                type: "transport",
+                                category_hint: "出發",
+                                guide_note: "早安！準備出發前往吃濟州島特色早餐。",
+                                link: "https://naver.me/5UTF3zLP",
+                                lat: 33.490, lng: 126.498,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/x5muZMHR" }
+                            },
+                            {
+                                name: "偶來麵館 ",
+                                type: "food",
+                                hours: "08:30 - 15:00",
+                                category_hint: "早餐名店",
+                                price_short: "₩9,000",
+                                menu: [
+                                    { name: "Gogi Guksu (豬肉湯麵)", price: "₩10,000" }
+                                ],
+                                guide_note: "🍜 必吃重點：\n這家是濟州島「豬肉湯麵」的三大名店之一，只營業到下午三點！\n麵條是粗麵，非常有嚼勁。湯頭像濃郁的豚骨高湯但更清爽一點。桌上有放辣椒粉和海苔，建議先喝原味，吃到一半再加料，風味完全不同。泡菜稍微偏辣，配肉吃剛好。",
+                                link: "https://naver.me/GJ5g7mNh",
+                                lat: 33.493, lng: 126.505,
+                                next_route: { time: "40分", is_nav: true, nav_link: "https://naver.me/Fytm58sv" }
+                            },
+                            {
+                                name: "御里牧 (漢拏山)",
+                                type: "sight",
+                                category_hint: "登山賞雪",
+                                menu: [
+                                    { name: "停車費", price: "₩1,800" },
+                                    { name: "冰爪 (便利商店買)", price: "₩10,000起" }
+                                ],
+                                guide_note: "🏔️ 登山攻略：\n御里牧路線是漢拏山最好走的路線之一，不用登頂也能賞雪。\n⚠️ 冬季重要提醒：\n1. 出發前請上漢拏山官網查看 CCTV 確認雪況。\n2. 若有積雪，人走路務必穿「冰爪 (Eisen)」，不然會滑死。便利商店都有賣簡易版的。\n3. 山上很冷，洋蔥式穿搭很重要。",
+                                link: "https://naver.me/ID3ngZxW",
+                                lat: 33.393, lng: 126.493,
+                                next_route: { time: "15分", is_nav: true, nav_link: "https://naver.me/GQS5gXyc" }
+                            },
+                            {
+                                name: "1100高地",
+                                type: "sight",
+                                hours: "24小時",
+                                category_hint: "最高公路觀景",
+                                external_links: {
+                                    police: "https://www.jjpolice.go.kr/jjpolice/notice/traffic.htm",
+                                    weather: "https://www.funjeju.com/bbs/board.php?bo_table=cctv"
+                                },
+                                guide_note: "這裡是不想爬山也能看到絕美雪景的地方，是韓國國道最高點。\n旁邊有著名的「白鹿傳說」雕像。對面有一個生態濕地步道，走一圈大概 15-20 分鐘，木棧道很好走，兩旁的樹掛滿雪花時非常美，像電影場景一樣。",
+                                link: "https://naver.me/5pqZD6kW",
+                                lat: 33.357, lng: 126.462,
+                                next_route: { time: "40分", is_nav: true, nav_link: "https://naver.me/xPUTbHX7" }
+                            },
+                            {
+                                name: "熟成到 (中文店)",
+                                type: "food",
+                                hours: "12:00 - 22:00",
+                                category_hint: "頂級黑豬肉",
+                                price_short: "人均 ₩35,000",
+                                catchtable_link: "https://www.catchtable.net/zh-TW/shop/suksungdo_jm",
+                                menu: [
+                                    { name: "960熟成帶骨里脊 (限量)", price: "₩38,000" },
+                                    { name: "720熟成 1% 豬頸肉", price: "₩37,000" },
+                                    { name: "五花肉", price: "₩22,000" },
+                                    { name: "泡菜湯", price: "₩7,000" }
+                                ],
+                                guide_note: "🥓 食客攻略：\n濟州燒肉天花板，建議使用上方按鈕進行線上候位。\n他們的肉經過長時間「水熟成」加「乾式熟成」，風味非常濃縮。\n店員會全程幫忙烤，並教你 **4種吃法**：\n1. 沾鹽吃原味。\n2. 放上明太子醬。\n3. 搭配芥末。\n4. 捲上蕨菜 (Gosari) 和泡菜。\n特別注意，這裡的肥肉烤到是「脆」的，完全不油膩！",
+                                link: "https://naver.me/FoIot8zo",
+                                lat: 33.250, lng: 126.425,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/xktXRV3C" }
+                            },
+                            {
+                                name: "天帝淵瀑布",
+                                type: "sight",
+                                hours: "09:00 - 18:00",
+                                category_hint: "自然景觀",
+                                menu: [
+                                    { name: "成人門票", price: "₩2,500" }
+                                ],
+                                guide_note: "傳說是玉皇大帝侍女下凡沐浴的地方。\n共有三段瀑布，**第二段最美**，水色是深藍色的，非常壯觀。第三段比較遠，如果累了可以只走前兩段。中間有一座紅色的「仙臨橋」，是著名的打卡點，可以看到很遠的海景。需要上下一些樓梯，剛吃飽當作散步消化剛好。",
+                                link: "https://naver.me/xAA7hgPk",
+                                lat: 33.252, lng: 126.418,
+                                next_route: { time: "20分", is_nav: true, nav_link: "https://naver.me/5u9kV0Ym" }
+                            },
+                            {
+                                name: "Hello Kitty Land",
+                                type: "sight",
+                                hours: "09:00 - 18:00",
+                                category_hint: "室內樂園",
+                                price_short: "₩15,000",
+                                menu: [
+                                    { name: "成人門票", price: "₩15,000" },
+                                    { name: "Hello Kitty 拿鐵", price: "₩5,500" },
+                                    { name: "造型蛋糕", price: "₩6,000" }
+                                ],
+                                guide_note: "Kitty控的天堂！就算不是粉絲，進來也會被滿滿的粉紅色療癒。\n這裡有三層樓，二樓的 Hello Kitty Cafe 必去，咖啡上有 Kitty 的拉花。頂樓有一個戶外花園迷宮。如果外面太冷或下雨，這裡是絕佳的室內備案。",
+                                link: "https://naver.me/5AgG9wdM",
+                                lat: 33.290, lng: 126.350,
+                                next_route: { time: "45分", is_nav: true, nav_link: "https://naver.me/F75kHaOW" }
+                            },
+                            {
+                                name: "BHC 炸雞",
+                                type: "food",
+                                hours: "12:00 - 24:00",
+                                category_hint: "韓式炸雞",
+                                price_short: "₩20,000",
+                                menu: [
+                                    { name: "Bburinkle (起司粉炸雞)", price: "₩20,000" },
+                                    { name: "起司球 (Bburing Cheese Ball)", price: "₩5,500" },
+                                    { name: "半半炸雞 (原味+洋釀)", price: "₩21,000" }
+                                ],
+                                guide_note: "全智賢代言的炸雞！\n🍗 點餐攻略：\n絕對要點招牌 **「Bburinkle」**，炸雞外皮撒滿了甜甜鹹鹹的起司洋蔥粉，會附上優格沾醬，沾著吃超級解膩。\n另一個必點是 **「起司球」**，剛炸好熱熱吃會牽絲，口感像麻糬一樣QQ的。建議電話預訂或用 App 點，以免現場等太久。",
+                                link: "https://naver.me/G7COHbLG",
+                                lat: 33.496, lng: 126.495,
+                                next_route: { time: "10分", is_nav: true, nav_link: "https://naver.me/xhl3DIcr" }
+                            },
+                            {
+                                name: "飯店",
+                                type: "transport",
+                                hours: "休息",
+                                category_hint: "炸雞派對",
+                                guide_note: "享受炸雞配啤酒 (Chimaek) 的夜晚。\n⚠️ 提醒： 明天要回國了，記得整理行李，確認沒有違禁品（如含肉泡麵、剪刀、液體超過100ml）放在隨身行李。",
+                                link: "https://naver.me/5UTF3zLP",
+                                lat: 33.490, lng: 126.498
+                            }
+                        ]
+                    },
+                    {
+                        title: "Day 3",
+                        timeline: [
+                            {
+                                name: "飯店 (退房)",
+                                type: "transport",
+                                category_hint: "Check-out",
+                                guide_note: "檢查是否有東西遺落在房間（充電器、轉接頭最容易忘）。\n將導航設定為樂天租車還車點。",
+                                link: "https://naver.me/5UTF3zLP",
+                                lat: 33.490, lng: 126.498,
+                                next_route: { time: "15分", is_nav: true, nav_link: "https://naver.me/531eGj1v" }
+                            },
+                            {
+                                name: "樂天租車 (還車)",
+                                type: "transport",
+                                category_hint: "還車",
+                                menu: [
+                                    { name: "⚠️ 請務必加滿油再還車", price: "重要" }
+                                ],
+                                guide_note: "1. 還車前請務必確認 **油箱已加滿**，否則會被收取較貴的油資手續費。\n2. 將車停在「Return」區域，工作人員會簡單檢查。\n3. 檢查完後，搭乘接駁車前往機場，請預留至少 20-30 分鐘給還車流程。",
+                                link: "https://naver.me/531eGj1v",
+                                lat: 33.507, lng: 126.493,
+                                next_route: { time: "接駁車", is_nav: false, hide_about: true }
+                            },
+                            {
+                                name: "濟州國際機場",
+                                type: "transport",
+                                category_hint: "免稅品 / SES 註冊",
+                                menu: [
+                                    { name: "Jeju Mind Sand", price: "₩16,000" },
+                                    { name: "免稅煙酒", price: "Tax Free" }
+                                ],
+                                guide_note: "✈️ 離境攻略：\n1. Paris Baguette (Mind Sand)：機場限定的焦糖奶油餅乾，通常在出境大廳（外面）或候機室（裡面）都有店，但經常大排長龍或完售。\n2. SES 自動通關註冊：如果你常來韓國，可以在機場尋找 SES 註冊櫃檯 (Smart Entry Service)，登錄指紋和臉部，下次入境韓國就可以走自動通關，不用排人工通道。\n3. 退稅：如果有買超過 30,000 韓元且店家沒有直接退稅，記得去 KIROK 機器掃描護照退稅。",
+                                link: "https://map.naver.com/p/entry/place/11553530",
+                                lat: 33.510, lng: 126.491
+                            }
+                        ]
+                    }
+                ],
+
+                initMap() {
+                    this.map = L.map('map').setView([33.38, 126.55], 10);
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                        attribution: '', subdomains: 'abcd', maxZoom: 19
+                    }).addTo(this.map);
+                    this.updateMapMarkers();
+                },
+
+                updateMapMarkers() {
+                    this.map.eachLayer((layer) => { if (layer instanceof L.Marker) { this.map.removeLayer(layer); } });
+                    this.days.forEach((day, dayIndex) => {
+                        if (this.mapFilter !== 'all' && dayIndex !== this.mapFilter) return;
+                        day.timeline.forEach(spot => {
+                            if (spot.lat && spot.lng) {
+                                // Update marker colors to Morandi Palette
+                                let color = dayIndex === 0 ? '#B5C7D3' : (dayIndex === 1 ? '#D4D4D4' : '#E8D3D5');
+                                const markerIcon = L.divIcon({
+                                    className: 'custom-div-icon',
+                                    html: `<div class="marker-icon-bg" style="width:14px; height:14px; background-color:${color}; border-radius:50%;"></div>`,
+                                    iconSize: [14, 14],
+                                    iconAnchor: [7, 7]
+                                });
+                                L.marker([spot.lat, spot.lng], {icon: markerIcon}).addTo(this.map).bindPopup(spot.name);
+                            }
+                        });
+                    });
+                }
+            }
+        }
+    </script>
+</body>
+</html>
